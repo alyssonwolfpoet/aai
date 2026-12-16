@@ -49,7 +49,7 @@ def youtube(video_id: str) -> str:
 tools = [youtube]
 
 llm = ChatOllama(
-    model="qwen3.5:9b",
+    model="gemma4:e2b",
     #base_url=os.getenv("base_url"),
     temperature=0.7,
     # client_kwargs={
