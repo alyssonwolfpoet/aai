@@ -1,10 +1,8 @@
 from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import AIMessage, HumanMessage
-import os
-from langchain.agents import create_agent
+from langchain.agents import create_tool_calling_agent, AgentExecutor
 from dotenv import load_dotenv
-import json
 from youtube_transcript_api import YouTubeTranscriptApi
 from langchain.tools import tool
 
@@ -25,7 +23,7 @@ def youtube(video_id: str) -> str:
     Exemplo errado:
     https://youtu.be/21G-hvykfVo
     """
-    print(f"/n/n/noioioioi")
+    print("\n\nBuscando transcrição do YouTube...")
     try:
         # Buscar transcrição do vídeo
         transcript = YouTubeTranscriptApi().fetch(
@@ -59,11 +57,8 @@ llm = ChatOllama(
 
 llm_com_ferramentas = llm.bind_tools(tools)
 
-agent = create_agent(
-    model=llm,
-    tools=tools,
-    system_prompt="""
-Você é um assistente em português do Brasil.
+agent_prompt = ChatPromptTemplate.from_messages([
+    ("system", """Você é um assistente em português do Brasil.
 
 Regras obrigatórias:
 
@@ -77,9 +72,18 @@ você DEVE usar a ferramenta youtube.
 
 4. Sempre use a tool youtube para obter a transcrição.
 
-5. A tool recebe somente o ID do vídeo.
-"""
+5. A tool recebe somente o ID do vídeo."""),
+    MessagesPlaceholder(variable_name="history"),
+    ("human", "{input}")
+])
+
+agent = create_tool_calling_agent(
+    llm=llm,
+    tools=tools,
+    prompt=agent_prompt
 )
+
+agent_executor = AgentExecutor(agent=agent, tools=tools, verbose=True)
 
 
 history = []
@@ -112,6 +116,11 @@ def llmcall(user_input):
      return result.content,history
 
 def agentCall(user_input):
-    result = agent.invoke({"messages": [HumanMessage(user_input)]})
+    result = agent_executor.invoke({
+        "input": user_input,
+        "history": history
+    })
+    history.append(HumanMessage(content=user_input))
+    history.append(AIMessage(content=result.get("output", str(result))))
 
-    return result
+    return result.get("output", str(result))
