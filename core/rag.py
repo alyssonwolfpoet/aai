@@ -12,26 +12,20 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader,
     WebBaseLoader,
 )
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_ollama import OllamaEmbeddings
 from langchain_core.documents import Document as LCDocument
+from langchain_community.vectorstores import PGVector
+from sqlalchemy.orm import Session
 
-from core.database import SessionLocal, engine, DATABASE_URL
+from core.database import DATABASE_URL
 from models.document import Document
 from repositories.document_repository import DocumentRepository
+from core.document_loader import get_loader_for_file
 
 # Diretório de uploads
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-# Extensões suportadas e seus loaders
-LOADER_BY_EXTENSION = {
-    ".pdf": PyPDFLoader,
-    ".txt": TextLoader,
-    ".csv": CSVLoader,
-    ".odt": UnstructuredODTLoader,
-    ".docx": UnstructuredWordDocumentLoader,
-}
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
@@ -39,25 +33,18 @@ CHUNK_OVERLAP = 200
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "nomic-embed-text")
 EMBEDDING_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
+# Cache do vector store
+_vector_store = None
+
 
 def get_embeddings():
     """Retorna o modelo de embeddings via Ollama (nomic-embed-text por padrão)."""
     return OllamaEmbeddings(model=EMBEDDING_MODEL, base_url=EMBEDDING_BASE_URL)
 
 
-def get_loader(file_path: str):
-    """Retorna o loader apropriado com base na extensão do arquivo."""
-    _, ext = os.path.splitext(file_path)
-    ext = ext.lower()
-    loader_class = LOADER_BY_EXTENSION.get(ext)
-    if not loader_class:
-        raise ValueError(f"Tipo de arquivo não suportado: {ext}")
-    return loader_class(file_path)
-
-
 def load_and_split(file_path: str) -> List[LCDocument]:
     """Carrega o documento e divide em chunks."""
-    loader = get_loader(file_path)
+    loader = get_loader_for_file(file_path)
     docs = loader.load()
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP
@@ -79,121 +66,72 @@ def save_uploaded_file(file_content: bytes, original_filename: str, user_id: int
     return file_path
 
 
+def _get_vector_store():
+    """Retorna instância singleton do PGVector."""
+    global _vector_store
+    if _vector_store is None:
+        # Converte URL para formato psycopg3 se necessário
+        connection_string = DATABASE_URL
+        if connection_string.startswith("postgresql+psycopg2://"):
+            connection_string = connection_string.replace("postgresql+psycopg2://", "postgresql+psycopg://")
+        elif connection_string.startswith("postgresql://"):
+            connection_string = connection_string.replace("postgresql://", "postgresql+psycopg://")
+        
+        _vector_store = PGVector(
+            embeddings=get_embeddings(),
+            collection_name="document_chunks",
+            connection=connection_string,
+            use_jsonb=True,
+        )
+    return _vector_store
+
+
 def index_document(db: Session, document: Document) -> None:
     """Processa um documento: carrega, faz chunk, gera embeddings e armazena no pgvector."""
-    from pgvector.sqlalchemy import Vector
-    from sqlalchemy import Column
-
     file_path = document.file_path
     chunks = load_and_split(file_path)
 
     if not chunks:
         return
 
-    embeddings = get_embeddings()
-    texts = [chunk.page_content for chunk in chunks]
-    vectors = embeddings.embed_documents(texts)
+    # Adiciona metadados do documento
+    for i, chunk in enumerate(chunks):
+        chunk.metadata = chunk.metadata or {}
+        chunk.metadata.update({
+            "document_id": document.id,
+            "user_id": document.user_id,
+            "chunk_index": i,
+        })
 
-    # Armazena os chunks e vetores em uma tabela auxiliar de chunks
-    # Usamos uma tabela dinâmica por documento para isolamento simples
-    # Em produção, considere uma tabela unificada com coluna user_id e document_id
-    _store_chunks_in_pgvector(document.id, chunks, vectors)
+    vector_store = _get_vector_store()
+    vector_store.add_documents(chunks)
 
     DocumentRepository.mark_processed(db, document.id)
-
-
-def _store_chunks_in_pgvector(document_id: int, chunks: List[LCDocument], vectors: List[List[float]]) -> None:
-    """Armazena chunks e vetores no PostgreSQL com pgvector."""
-    import psycopg2
-    from psycopg2.extras import execute_values
-
-    db_url = DATABASE_URL
-    if not db_url.startswith("postgresql"):
-        # SQLite não suporta pgvector nativamente; armazena apenas metadados
-        return
-
-    conn = psycopg2.connect(db_url)
-    try:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS document_chunks (
-                    id SERIAL PRIMARY KEY,
-                    document_id INTEGER NOT NULL,
-                    chunk_index INTEGER NOT NULL,
-                    content TEXT NOT NULL,
-                    embedding vector(768),
-                    metadata JSONB DEFAULT '{}'
-                )
-                """
-            )
-            cur.execute("DELETE FROM document_chunks WHERE document_id = %s", (document_id,))
-
-            rows = [
-                (document_id, i, chunk.page_content, str(vec), chunk.metadata or {})
-                for i, (chunk, vec) in enumerate(zip(chunks, vectors))
-            ]
-            execute_values(
-                cur,
-                "INSERT INTO document_chunks (document_id, chunk_index, content, embedding, metadata) VALUES %s",
-                rows,
-            )
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def search_similar_chunks(
     document_id: Optional[int], question: str, user_id: int, top_k: int = 5
 ) -> List[dict]:
     """Busca chunks semanticamente similares à pergunta."""
-    db_url = DATABASE_URL
-    results: List[dict] = []
+    if not DATABASE_URL.startswith("postgresql"):
+        return []
 
-    if not db_url.startswith("postgresql"):
-        return results
+    vector_store = _get_vector_store()
+    
+    # Filtro por documento ou usuário
+    filter_dict = {"user_id": user_id}
+    if document_id:
+        filter_dict["document_id"] = document_id
 
-    import psycopg2
+    results = vector_store.similarity_search_with_score(
+        question, k=top_k, filter=filter_dict
+    )
 
-    embeddings = get_embeddings()
-    query_vector = embeddings.embed_query(question)
-
-    conn = psycopg2.connect(db_url)
-    try:
-        with conn.cursor() as cur:
-            if document_id:
-                cur.execute(
-                    """
-                    SELECT content, metadata, 1 - (embedding <=> %s::vector) AS similarity
-                    FROM document_chunks
-                    WHERE document_id = %s
-                    ORDER BY embedding <=> %s::vector
-                    LIMIT %s
-                    """,
-                    (str(query_vector), document_id, str(query_vector), top_k),
-                )
-            else:
-                # Busca em todos os documentos do usuário (precisaria de join com documents)
-                cur.execute(
-                    """
-                    SELECT dc.content, dc.metadata, 1 - (dc.embedding <=> %s::vector) AS similarity
-                    FROM document_chunks dc
-                    JOIN documents d ON d.id = dc.document_id
-                    WHERE d.user_id = %s
-                    ORDER BY dc.embedding <=> %s::vector
-                    LIMIT %s
-                    """,
-                    (str(query_vector), user_id, str(query_vector), top_k),
-                )
-            for row in cur.fetchall():
-                results.append(
-                    {
-                        "content": row[0],
-                        "metadata": row[1] or {},
-                        "similarity": float(row[2]) if row[2] is not None else 0.0,
-                    }
-                )
-    finally:
-        conn.close()
-
-    return results
+    return [
+        {
+            "content": doc.page_content,
+            "metadata": doc.metadata or {},
+            "similarity": 1.0 - score if score <= 1.0 else 0.0,
+        }
+        for doc, score in results
+    ]
