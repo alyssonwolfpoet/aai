@@ -125,11 +125,9 @@ def generate_excel(data_json: str, filename: str = "planilha.xlsx") -> str:
 def calculator(expression: str) -> str:
     """Calcula uma expressão matemática simples. Use para contas básicas."""
     try:
-        # Avaliação restrita para segurança (apenas operadores matemáticos básicos)
-        allowed = set("0123456789+-*/().% ")
-        if not all(c in allowed for c in expression):
-            return "Expressão contém caracteres não permitidos."
-        result = eval(expression, {"__builtins__": {}}, {})
+        import simpleeval
+        evaluator = simpleeval.SimpleEval()
+        result = evaluator.eval(expression)
         return f"Resultado: {result}"
     except Exception as e:
         return f"Erro no cálculo: {str(e)}"
@@ -141,7 +139,7 @@ def calculator(expression: str) -> str:
 @tool
 def current_datetime(_: str = "") -> str:
     """Retorna a data e hora atual."""
-    return datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    return datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S").datetime.now().strftime("%d/%m/%Y %H:%M:%S")
 
 
 # ============================================================================
