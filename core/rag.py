@@ -100,10 +100,15 @@ def init_vectorstore_table(vector_size: int = 768) -> None:
     if not DATABASE_URL.startswith("postgresql"):
         return
     engine = _get_pg_engine()
-    engine.init_vectorstore_table(
-        table_name="document_chunks",
-        vector_size=vector_size,
-    )
+    try:
+        engine.init_vectorstore_table(
+            table_name="document_chunks",
+            vector_size=vector_size,
+        )
+    except Exception as e:
+        # Tabela já existe - ignorar erro
+        if "already exists" not in str(e).lower():
+            raise
 
 
 def index_document(db: Session, document: Document) -> None:
