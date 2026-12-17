@@ -1,9 +1,10 @@
 """Ferramentas de IA: busca web (DuckDuckGo), carregamento de páginas, geração de PDF/Excel,
-calculadora, data/hora e transcrição de áudio (faster-whisper)."""
+calculadora, data/hora."""
 
 import os
 import io
 import datetime
+import uuid
 from typing import List, Optional
 
 from langchain.tools import tool
@@ -19,8 +20,8 @@ from reportlab.lib.styles import getSampleStyleSheet
 # --- Geração de Excel ---
 import openpyxl
 
-# --- Transcrição de áudio ---
-#from faster_whisper import WhisperModel
+# Singleton DuckDuckGoSearchRun
+_ddg = DuckDuckGoSearchRun()
 
 
 # ============================================================================
@@ -32,8 +33,7 @@ def web_search(query: str) -> str:
     Use quando o usuário pedir pesquisas, notícias, fatos recentes ou qualquer coisa
     que não esteja nos documentos enviados."""
     try:
-        search = DuckDuckGoSearchRun()
-        results = search.run(query)
+        results = _ddg.run(query)
         return results if results else "Nenhum resultado encontrado."
     except Exception as e:
         return f"Erro na busca web: {str(e)}"
@@ -139,36 +139,72 @@ def calculator(expression: str) -> str:
 @tool
 def current_datetime(_: str = "") -> str:
     """Retorna a data e hora atual."""
-    return datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S").datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    return datetime.datetime.now().strftime("%d/%m/%Y %H:%M:%S")
 
 
 # ============================================================================
-# Ferramenta: Transcrição de áudio (faster-whisper)
+# Ferramenta: Gerar PDF (com nome único por usuário)
 # ============================================================================
-_whisper_model = None
-
-
-def _get_whisper_model():
-    global _whisper_model
-    if _whisper_model is None:
-        _whisper_model = WhisperModel("base", device="cpu", compute_type="int8")
-    return _whisper_model
-
-
 @tool
-def transcribe_audio(audio_path: str) -> str:
-    """Transcreve um arquivo de áudio (mp3, wav, etc.) usando faster-whisper.
-    Recebe o caminho do arquivo de áudio."""
+def generate_pdf(text: str, filename: str = "documento.pdf", user_id: int = 0) -> str:
+    """Gera um arquivo PDF a partir de um texto e retorna o caminho do arquivo."""
     try:
-        model = _get_whisper_model()
-        segments, _ = model.transcribe(audio_path, language="pt")
-        texto = " ".join(seg.text for seg in segments)
-        return texto if texto.strip() else "Não foi possível transcrever o áudio."
+        output_dir = os.path.join(os.getcwd(), "generated", str(user_id))
+        os.makedirs(output_dir, exist_ok=True)
+        unique_name = f"{uuid.uuid4().hex}_{filename}"
+        file_path = os.path.join(output_dir, unique_name)
+
+        doc = SimpleDocTemplate(file_path, pagesize=A4)
+        styles = getSampleStyleSheet()
+        story = []
+
+        for paragraph in text.split("\n\n"):
+            story.append(Paragraph(paragraph, styles["Normal"]))
+            story.append(Spacer(1, 12))
+
+        doc.build(story)
+        return f"PDF gerado com sucesso: {file_path}"
     except Exception as e:
-        return f"Erro na transcrição: {str(e)}"
+        return f"Erro ao gerar PDF: {str(e)}"
 
 
-# Lista de todas as ferramentas disponíveis para o agente
+# ============================================================================
+# Ferramenta: Gerar Excel (com nome único por usuário)
+# ============================================================================
+@tool
+def generate_excel(data_json: str, filename: str = "planilha.xlsx", user_id: int = 0) -> str:
+    """Gera um arquivo Excel a partir de um JSON (lista de listas ou lista de dicionários).
+    Exemplo de data_json: '[["Nome", "Idade"], ["Ana", 20], ["João", 22]]'
+    ou '[{"Nome": "Ana", "Idade": 20}, {"Nome": "João", "Idade": 22}]'"""
+    try:
+        import json
+
+        output_dir = os.path.join(os.getcwd(), "generated", str(user_id))
+        os.makedirs(output_dir, exist_ok=True)
+        unique_name = f"{uuid.uuid4().hex}_{filename}"
+        file_path = os.path.join(output_dir, unique_name)
+
+        data = json.loads(data_json)
+        wb = openpyxl.Workbook()
+        ws = wb.active
+
+        if isinstance(data, list) and len(data) > 0:
+            if isinstance(data[0], dict):
+                headers = list(data[0].keys())
+                ws.append(headers)
+                for row in data:
+                    ws.append([row.get(h) for h in headers])
+            else:
+                for row in data:
+                    ws.append(row)
+
+        wb.save(file_path)
+        return f"Excel gerado com sucesso: {file_path}"
+    except Exception as e:
+        return f"Erro ao gerar Excel: {str(e)}"
+
+
+# Lista de todas as ferramentas disponíveis para o agente (sem transcribe_audio - requer faster-whisper)
 TOOLS = [
     web_search,
     load_web_page,
@@ -176,5 +212,4 @@ TOOLS = [
     generate_excel,
     calculator,
     current_datetime,
-    transcribe_audio,
 ]

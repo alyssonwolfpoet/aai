@@ -1,4 +1,4 @@
-"""Pipeline RAG: carregamento, chunking, embeddings e consulta vetorial com pgvector."""
+"""Pipeline RAG: carregamento, chunking, embeddings e consulta vetorial com pgvector (langchain-postgres)."""
 
 import os
 import uuid
@@ -15,7 +15,7 @@ from langchain_community.document_loaders import (
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_ollama import OllamaEmbeddings
 from langchain_core.documents import Document as LCDocument
-from langchain_community.vectorstores import PGVector
+from langchain_postgres import PGEngine, PGVectorStore
 from sqlalchemy.orm import Session
 
 from core.database import DATABASE_URL
@@ -33,7 +33,8 @@ CHUNK_OVERLAP = 200
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "nomic-embed-text")
 EMBEDDING_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 
-# Cache do vector store
+# Cache do engine e vector store
+_pg_engine = None
 _vector_store = None
 
 
@@ -66,24 +67,43 @@ def save_uploaded_file(file_content: bytes, original_filename: str, user_id: int
     return file_path
 
 
-def _get_vector_store():
-    """Retorna instância singleton do PGVector."""
-    global _vector_store
-    if _vector_store is None:
-        # Converte URL para formato psycopg3 se necessário
+def _get_pg_engine():
+    """Retorna instância singleton do PGEngine."""
+    global _pg_engine
+    if _pg_engine is None:
+        # Converte URL para formato psycopg3
         connection_string = DATABASE_URL
         if connection_string.startswith("postgresql+psycopg2://"):
             connection_string = connection_string.replace("postgresql+psycopg2://", "postgresql+psycopg://")
         elif connection_string.startswith("postgresql://"):
             connection_string = connection_string.replace("postgresql://", "postgresql+psycopg://")
         
-        _vector_store = PGVector(
-            embeddings=get_embeddings(),
-            collection_name="document_chunks",
-            connection=connection_string,
-            use_jsonb=True,
+        _pg_engine = PGEngine.from_connection_string(url=connection_string)
+    return _pg_engine
+
+
+def _get_vector_store():
+    """Retorna instância singleton do PGVectorStore."""
+    global _vector_store
+    if _vector_store is None:
+        engine = _get_pg_engine()
+        _vector_store = PGVectorStore.create(
+            engine=engine,
+            table_name="document_chunks",
+            embedding_service=get_embeddings(),
         )
     return _vector_store
+
+
+def init_vectorstore_table(vector_size: int = 768) -> None:
+    """Inicializa a tabela de vector store (executar uma vez no startup)."""
+    if not DATABASE_URL.startswith("postgresql"):
+        return
+    engine = _get_pg_engine()
+    engine.init_vectorstore_table(
+        table_name="document_chunks",
+        vector_size=vector_size,
+    )
 
 
 def index_document(db: Session, document: Document) -> None:
@@ -118,7 +138,7 @@ def search_similar_chunks(
 
     vector_store = _get_vector_store()
     
-    # Filtro por documento ou usuário
+    # Filtro por documento ou usuário (SEMPRE filtrar por user_id)
     filter_dict = {"user_id": user_id}
     if document_id:
         filter_dict["document_id"] = document_id

@@ -18,7 +18,7 @@ def get_llm(provider: str | None = None) -> BaseChatModel:
     provider = (provider or os.getenv("LLM_PROVIDER", "ollama")).lower()
 
     if provider == "nvidia":
-        from langchain_nvidia import ChatNVIDIA
+        from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
         return ChatNVIDIA(
             model=os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
@@ -46,7 +46,7 @@ def get_embeddings(provider: str | None = None):
     provider = (provider or os.getenv("LLM_PROVIDER", "ollama")).lower()
 
     if provider == "nvidia":
-        from langchain_nvidia import NVIDIAEmbeddings
+        from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
 
         return NVIDIAEmbeddings(
             model=os.getenv("NVIDIA_EMBEDDING_MODEL", "nvidia/embed-qa-4"),

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import Optional
-from core.database import get_db
+from core.database import get_db, SessionLocal
 from core.deps import get_current_user
 from repositories.document_repository import DocumentRepository
 from models.document import Document
@@ -12,10 +12,21 @@ import os
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
 
+def run_indexing(document_id: int) -> None:
+    """Executa indexação em background com nova sessão de banco."""
+    db = SessionLocal()
+    try:
+        doc = DocumentRepository.get_by_id(db, document_id)
+        if doc:
+            index_document(db, doc)
+    finally:
+        db.close()
+
+
 @router.post("/upload", response_model=document.DocumentResponse)
 async def upload_document(
     file: UploadFile = File(...),
-    background_tasks: BackgroundTasks = BackgroundTasks(),
+    background_tasks: BackgroundTasks = Depends(),
     db: Session = Depends(get_db),
     user = Depends(get_current_user)
 ):
@@ -45,8 +56,8 @@ async def upload_document(
     
     DocumentRepository.create(db, doc)
     
-    # Processa em background (indexação RAG)
-    background_tasks.add_task(index_document, db, doc)
+    # Processa em background (indexação RAG) com nova sessão
+    background_tasks.add_task(run_indexing, doc.id)
     
     return doc
 

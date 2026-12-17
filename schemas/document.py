@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 from typing import Optional
 
@@ -20,8 +20,7 @@ class DocumentResponse(DocumentBase):
     upload_date: datetime
     is_processed: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentList(BaseModel):
@@ -33,8 +32,7 @@ class DocumentList(BaseModel):
     upload_date: datetime
     is_processed: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentDelete(BaseModel):

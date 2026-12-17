@@ -1,0 +1,50 @@
+================= 🌳 ESTRUTURA DO PROJETO =================
+📁 api
+    📁 v1
+        📄 admin.py
+        📄 auth.py
+        📄 chat.py
+        📄 documents.py
+        📄 llm.py
+        📄 users.py
+📁 core
+    📄 database.py
+    📄 deps.py
+    📄 document_loader.py
+    📄 ia.py
+    📄 llm_providers.py
+    📄 rag.py
+    📄 security.py
+    📄 tools.py
+📁 models
+    📄 chat.py
+    📄 document.py
+    📄 user.py
+📁 repositories
+    📄 chat_repository.py
+    📄 document_repository.py
+    📄 user_repository.py
+📁 schemas
+    📄 chat.py
+    📄 document.py
+    📄 user.py
+📁 uploads
+📄 .env
+📄 .env copy
+📄 .gitignore
+📄 app.db
+📄 ARQUITETURA_BANCO_DUAL.md
+📄 docker-clean-total.ps1
+📄 docker-compose.yml
+📄 docker-compose2.yml
+📄 Dockerfile
+📄 Dockerfile copy
+📄 exportar_projeto_com_arvore.ps1
+📄 main.py
+📄 PENSAMENTOS_ARQUITETURA.md
+📄 projeto_completo.txt
+📄 README.md
+📄 requirements.txt
+
+
+

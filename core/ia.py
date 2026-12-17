@@ -1,4 +1,4 @@
-"""Agente de IA com suporte a múltiplos provedores de LLM e ferramentas."""
+"""Agente de IA com suporte a múltiplos provedores de LLM e ferramentas (LangChain v1)."""
 
 import os
 import re
@@ -14,6 +14,8 @@ from langchain.tools import tool
 
 from core.llm_providers import get_llm
 from core.tools import TOOLS, web_search, load_web_page
+from repositories.chat_repository import ChatRepository
+from core.database import get_db
 
 load_dotenv()
 
@@ -57,6 +59,7 @@ AGENT_TOOLS = [youtube] + TOOLS
 # Instância do LLM via fábrica
 # ============================================================================
 _llm: Optional[BaseChatModel] = None
+_agent = None
 
 
 def get_agent_llm() -> BaseChatModel:
@@ -67,19 +70,35 @@ def get_agent_llm() -> BaseChatModel:
     return _llm
 
 
+def get_agent():
+    """Retorna instância singleton do agente."""
+    global _agent
+    if _agent is None:
+        _agent = create_agent(
+            model=get_agent_llm(),
+            tools=AGENT_TOOLS,
+            system_prompt=AGENT_SYSTEM_PROMPT
+        )
+    return _agent
+
+
 # ============================================================================
-# Histórico de conversa (em memória, por sessão)
+# Histórico de conversa (do banco de dados)
 # ============================================================================
-# Dicionário: session_id -> lista de mensagens
-_histories: Dict[str, List] = {}
-
-
-def get_history(session_id: str = "default") -> List:
-    return _histories.setdefault(session_id, [])
-
-
-def clear_history(session_id: str = "default") -> None:
-    _histories[session_id] = []
+def get_history_from_db(conversation_id: int, user_id: int, limit: int = 20) -> List:
+    """Reconstrói histórico a partir do banco de dados."""
+    db = next(get_db())
+    try:
+        messages = ChatRepository.get_messages(db, conversation_id)
+        history = []
+        for msg in messages[-limit:]:
+            if msg.role == "user":
+                history.append(HumanMessage(content=msg.content))
+            elif msg.role == "assistant":
+                history.append(AIMessage(content=msg.content))
+        return history
+    finally:
+        db.close()
 
 
 # ============================================================================
@@ -105,14 +124,6 @@ Use o histórico para contexto. Retorne fórmulas matemáticas em LaTeX quando a
 """
 
 
-def _build_agent_prompt() -> ChatPromptTemplate:
-    return ChatPromptTemplate.from_messages([
-        ("system", AGENT_SYSTEM_PROMPT),
-        MessagesPlaceholder(variable_name="history"),
-        ("human", "{input}")
-    ])
-
-
 def _build_chain_prompt() -> ChatPromptTemplate:
     return ChatPromptTemplate.from_messages([
         ("system", CHAIN_SYSTEM_PROMPT),
@@ -122,30 +133,47 @@ def _build_chain_prompt() -> ChatPromptTemplate:
 
 
 # ============================================================================
-# Execução do agente (com tool calling)
+# Execução do agente (com tool calling) - LangChain v1 API
 # ============================================================================
 def agentCall(user_input: str, session_id: str = "default") -> str:
-    """Executa o agente com ferramentas e retorna a resposta em texto."""
-    llm = get_agent_llm()
-    llm_with_tools = llm.bind_tools(AGENT_TOOLS)
+    """Executa o agente com ferramentas e retorna a resposta em texto.
+    
+    Para compatibilidade, aceita session_id mas usa agente singleton.
+    """
+    agent = get_agent()
+    
+    # Para session_id no formato "user_{id}_conv_{conv_id}", extrai conversation_id
+    conversation_id = None
+    if "_conv_" in session_id:
+        try:
+            conversation_id = int(session_id.split("_conv_")[-1])
+        except (ValueError, IndexError):
+            pass
+    
+    # Reconstrói histórico do banco se tiver conversation_id
+    messages = []
+    if conversation_id:
+        # Extrai user_id do session_id
+        user_id = None
+        if session_id.startswith("user_"):
+            try:
+                user_id = int(session_id.split("_")[1])
+            except (ValueError, IndexError):
+                pass
+        
+        if user_id:
+            history = get_history_from_db(conversation_id, user_id)
+            messages.extend(history)
+    
+    messages.append(("human", user_input))
 
-    agent = create_agent(
-        llm=llm,
-        tools=AGENT_TOOLS,
-        prompt=_build_agent_prompt()
-    )
+    result = agent.invoke({"messages": messages})
 
-    agent_executor = agent(agent=agent, tools=AGENT_TOOLS, verbose=True)
-
-    history = get_history(session_id)
-    result = agent_executor.invoke({
-        "input": user_input,
-        "history": history
-    })
-
-    output = result.get("output", str(result))
-    history.append(HumanMessage(content=user_input))
-    history.append(AIMessage(content=output))
+    # Extrai a última mensagem do resultado
+    output = ""
+    if "messages" in result and result["messages"]:
+        last_msg = result["messages"][-1]
+        output = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
 
     return output
 
@@ -158,16 +186,32 @@ def llmcall(user_input: str, session_id: str = "default") -> str:
     llm = get_agent_llm()
     chain = _build_chain_prompt() | llm
 
-    history = get_history(session_id)
+    # Reconstrói histórico do banco se possível
+    history = []
+    conversation_id = None
+    if "_conv_" in session_id:
+        try:
+            conversation_id = int(session_id.split("_conv_")[-1])
+        except (ValueError, IndexError):
+            pass
+    
+    if conversation_id:
+        user_id = None
+        if session_id.startswith("user_"):
+            try:
+                user_id = int(session_id.split("_")[1])
+            except (ValueError, IndexError):
+                pass
+        
+        if user_id:
+            history = get_history_from_db(conversation_id, user_id)
+
     result = chain.invoke({
         "input": user_input,
         "history": history
     })
 
     content = result.content if hasattr(result, "content") else str(result)
-    history.append(HumanMessage(content=user_input))
-    history.append(AIMessage(content=content))
-
     return content
 
 
@@ -234,26 +278,29 @@ def agentCall_structured(
         "sources": [{"type": "web"|"document", "url"/"name": str, ...}]
     }
     """
-    llm = get_agent_llm()
-    llm_with_tools = llm.bind_tools(AGENT_TOOLS)
+    agent = get_agent()
+    
+    conversation_id = None
+    if "_conv_" in session_id:
+        try:
+            conversation_id = int(session_id.split("_conv_")[-1])
+        except (ValueError, IndexError):
+            pass
+    
+    # Reconstrói histórico do banco
+    messages = []
+    if conversation_id and user_id:
+        history = get_history_from_db(conversation_id, user_id)
+        messages.extend(history)
+    
+    messages.append(("human", user_input))
 
-    agent = create_tool_calling_agent(
-        llm=llm,
-        tools=AGENT_TOOLS,
-        prompt=_build_agent_prompt()
-    )
+    result = agent.invoke({"messages": messages})
 
-    agent_executor = AgentExecutor(agent=agent, tools=AGENT_TOOLS, verbose=True)
-
-    history = get_history(session_id)
-    result = agent_executor.invoke({
-        "input": user_input,
-        "history": history
-    })
-
-    output = result.get("output", str(result))
-    history.append(HumanMessage(content=user_input))
-    history.append(AIMessage(content=output))
+    output = ""
+    if "messages" in result and result["messages"]:
+        last_msg = result["messages"][-1]
+        output = last_msg.content if hasattr(last_msg, "content") else str(last_msg)
 
     blocks = _extract_blocks(output)
 

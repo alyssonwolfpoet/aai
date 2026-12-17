@@ -11,11 +11,17 @@ alembic
 bcrypt==4.3.0
 pydantic[email]
 pgvector
+psycopg[binary]  
 
 # LLM Providers (Ollama + NVIDIA NIM)
 langchain-ollama
 langchain-nvidia-ai-endpoints
 langchain-community
+
+# LangChain v1
+langchain
+langchain-text-splitters
+langchain-postgres
 
 # YouTube Transcript
 youtube-transcript-api
@@ -23,6 +29,7 @@ youtube-transcript-api
 # Document Loaders (PDF, TXT, CSV, DOCX, ODT via langchain-community)
 pypdf
 python-docx
+unstructured
 
 # Utilities for tools (PDF/Excel generation, web search, calculator)
 openpyxl
@@ -30,3 +37,7 @@ reportlab
 duckduckgo-search
 beautifulsoup4
 lxml
+simpleeval
+
+# Audio (opcional)
+# faster-whisper
