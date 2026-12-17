@@ -20,7 +20,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 import openpyxl
 
 # --- Transcrição de áudio ---
-from faster_whisper import WhisperModel
+#from faster_whisper import WhisperModel
 
 
 # ============================================================================

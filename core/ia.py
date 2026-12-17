@@ -6,7 +6,7 @@ from typing import List, Dict, Any, Optional
 
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain.agents import create_tool_calling_agent, AgentExecutor
+from langchain.agents import create_agent
 from langchain_core.language_models.chat_models import BaseChatModel
 from dotenv import load_dotenv
 from youtube_transcript_api import YouTubeTranscriptApi
@@ -129,13 +129,13 @@ def agentCall(user_input: str, session_id: str = "default") -> str:
     llm = get_agent_llm()
     llm_with_tools = llm.bind_tools(AGENT_TOOLS)
 
-    agent = create_tool_calling_agent(
+    agent = create_agent(
         llm=llm,
         tools=AGENT_TOOLS,
         prompt=_build_agent_prompt()
     )
 
-    agent_executor = AgentExecutor(agent=agent, tools=AGENT_TOOLS, verbose=True)
+    agent_executor = agent(agent=agent, tools=AGENT_TOOLS, verbose=True)
 
     history = get_history(session_id)
     result = agent_executor.invoke({

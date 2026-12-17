@@ -13,7 +13,7 @@ router = APIRouter(prefix="/llm", tags=["llm"])
 
 @router.post("/llm")
 def llm(prompt: str):
-    resposta = agentCall(prompt)
+    resposta = llmcall(prompt)
     print(resposta)
     return {
         "response": resposta

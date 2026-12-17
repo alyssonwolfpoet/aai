@@ -27,9 +27,9 @@ def init_db():
     """Cria todas as tabelas e, se for PostgreSQL, habilita a extensão pgvector."""
     from models import document, chat  # noqa: F401  garante que os modelos sejam registrados
 
-    if DATABASE_URL.startswith("postgresql"):
-        with engine.connect() as conn:
-            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            conn.commit()
+    # if DATABASE_URL.startswith("postgresql"):
+    #     with engine.connect() as conn:
+    #         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    #         conn.commit()
 
     Base.metadata.create_all(bind=engine)

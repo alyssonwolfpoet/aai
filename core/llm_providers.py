@@ -21,7 +21,7 @@ def get_llm(provider: str | None = None) -> BaseChatModel:
         from langchain_nvidia import ChatNVIDIA
 
         return ChatNVIDIA(
-            model=os.getenv("NVIDIA_MODEL", "meta/llama-3.1-8b-instruct"),
+            model=os.getenv("NVIDIA_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
             api_key=os.getenv("NVIDIA_API_KEY"),
             base_url=os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1"),
             temperature=float(os.getenv("NVIDIA_TEMPERATURE", "0.7")),
