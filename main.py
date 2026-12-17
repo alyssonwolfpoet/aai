@@ -1,3 +1,10 @@
+import asyncio
+import sys
+
+# Fix para psycopg3 no Windows com Python 3.12+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from core.database import engine, Base, init_db, DATABASE_URL

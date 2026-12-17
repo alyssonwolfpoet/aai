@@ -25,8 +25,8 @@ def run_indexing(document_id: int) -> None:
 
 @router.post("/upload", response_model=document.DocumentResponse)
 async def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    background_tasks: BackgroundTasks = Depends(),
     db: Session = Depends(get_db),
     user = Depends(get_current_user)
 ):
