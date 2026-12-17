@@ -1,43 +1,32 @@
-fastapi 
-uvicorn 
-sqlalchemy 
-passlib[bcrypt] 
-python-jose[cryptography] 
-python-dotenv 
-python-multipart 
-sqlalchemy_utils 
-alembic 
+# Core FastAPI
+fastapi
+uvicorn
+sqlalchemy
+passlib[bcrypt]
+python-jose[cryptography]
+python-dotenv
+python-multipart
+sqlalchemy_utils
+alembic
 bcrypt==4.3.0
 pydantic[email]
 pgvector
 
-langchain_ollama
+# LLM Providers (Ollama + NVIDIA NIM)
+langchain-ollama
 langchain-nvidia-ai-endpoints
-langchain
-langchain_community
-youtube_transcript_api
-duckduckgo_search
+langchain-community
 
+# YouTube Transcript
+youtube-transcript-api
+
+# Document Loaders (PDF, TXT, CSV, DOCX, ODT via langchain-community)
 pypdf
 python-docx
-odfpy
-unstructured[pdf,docx,odt]
-docx2txt
 
-sentence-transformers
-chromadb
-
-pytesseract
-pdf2image
-PyMuPDF
-pdfplumber
-Pillow
-
-yt-dlp
-faster-whisper
-
+# Utilities for tools (PDF/Excel generation, web search, calculator)
 openpyxl
 reportlab
-
+duckduckgo-search
 beautifulsoup4
 lxml
