@@ -75,7 +75,8 @@ aai/
 
 - Python 3.11+
 - [Ollama](https://ollama.com) instalado e rodando (para provedor Ollama)
-- **PostgreSQL com pgvector** (recomendado para RAG) ou SQLite (fallback)
+- **PostgreSQL com pgvector** (recomendado para RAG) - Supabase usa PostgreSQL com extensão pgvector para busca semântica e RAG
+- SQLite (fallback)
 - Docker e Docker Compose (opcional, para containerização)
 
 ### 1. Clonar o repositório
@@ -457,3 +458,5 @@ Este projeto está sob a licença MIT. Sinta-se à vontade para usar, modificar 
 ## 👨‍💻 Autor
 
 Desenvolvido com ❤️ usando FastAPI, Python, PostgreSQL/pgvector e LangChain.
+
+![Diagrama do Modelo de Dados do Supabase](supabase-schema-spkrtptmpckadciwmlpc.png)
